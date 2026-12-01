@@ -326,6 +326,23 @@ docker compose -f docker-compose.prod.yml up -d --build
 
 Миграции EF Core применяются автоматически при старте API. Если миграция завершится ошибкой, контейнер API не начнёт обработку запросов, а старый контейнер останется до следующей успешной попытки.
 
+#### Одноразово: права томов после перехода на непривилегированный образ
+
+Образ API запускает процесс от непривилегированного пользователя `app` (UID 1654). Тома, созданные прежним root-образом, один раз нужно перевести на этого пользователя, иначе API не сможет писать медиафайлы, ключи Data Protection и файловый ящик писем:
+
+```bash
+cd /srv/doska
+docker compose -f docker-compose.prod.yml run --rm --no-deps --user root --entrypoint chown api -R app:app /var/www/media /home/app/.aspnet
+sudo chown -R 1654:1654 ./outbox
+```
+
+Проверка — API пишет фото и письма, в логах нет `Permission denied`:
+
+```bash
+docker compose -f docker-compose.prod.yml logs --tail=100 api | grep -i "permission denied" || echo "ошибок прав нет"
+```
+
+
 ### Шаг 4. Проверка
 
 ```bash
@@ -514,6 +531,7 @@ docker compose -f docker-compose.prod.yml logs --tail=200 caddy
 | Сертификат не выпускается | A-запись, порт 80, лимиты Let's Encrypt, `docker compose logs caddy`. |
 | `502 Bad Gateway` | API не здоров: `docker compose ps`, `docker compose logs api`. |
 | Фотографии не открываются | том `media-data`, права, строка `X-Accel-Redirect` в логах API. |
+| API не пишет фото/письма, в логах `Permission denied` | Тома `media-data` и `data-protection-keys` и каталог `outbox` должны принадлежать UID 1654 (`app`); исправьте права по разделу 3, «Одноразово: права томов». |
 | `413` при загрузке фотографий | Лимит тела запроса на внешнем nginx (`client_max_body_size 32m`), журнал nginx `client intended to send too large body`, явные лимиты Caddy (`request_body`) и CDN/WAF; заголовок `Server` показывает слой. |
 | Письма не приходят | `Email__*` в `.env`, логи API, SPF/DKIM, папка «Спам». |
 | Интерфейс показывает старую версию | service worker предлагает обновление; проверьте, что `web` пересобран. |
