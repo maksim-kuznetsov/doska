@@ -23,6 +23,13 @@ describe('Маршруты объявлений и заглушка', () => {
     expect(resolved.meta.requiresAdmin).toBe(true)
   })
 
+  it('открывает служебную страницу просроченных объявлений', () => {
+    const resolved = router.resolve('/expired')
+
+    expect(resolved.name).toBe('expired-ads')
+    expect(resolved.meta.requiresModerator).toBe(true)
+  })
+
   it('показывает заглушку на неизвестном адресе внутри общего макета', () => {
     const resolved = router.resolve('/нет-такой-страницы')
 

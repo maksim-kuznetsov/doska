@@ -49,4 +49,20 @@ public sealed class ModerationController(ModerationService moderationService) : 
         var decision = await moderationService.HideAsync(id, request.Reason, cancellationToken);
         return Ok(ModerationDecisionResponse.From(decision));
     }
+
+    /// <summary>Список просроченных (архивных) объявлений.</summary>
+    [HttpGet("expired")]
+    public async Task<ActionResult<IReadOnlyList<ExpiredAdResponse>>> Expired(CancellationToken cancellationToken)
+    {
+        var expired = await moderationService.GetExpiredAsync(cancellationToken);
+        return Ok(expired.Select(ExpiredAdResponse.From).ToList());
+    }
+
+    /// <summary>Возвращает просроченное объявление в публикацию на новый срок.</summary>
+    [HttpPost("ads/{id:guid}/return")]
+    public async Task<ActionResult<AdReturnResponse>> Return(Guid id, CancellationToken cancellationToken)
+    {
+        var result = await moderationService.ReturnAsync(id, cancellationToken);
+        return Ok(AdReturnResponse.From(result));
+    }
 }

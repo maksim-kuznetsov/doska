@@ -56,6 +56,52 @@ public sealed record ModerationDecisionResponse(Guid AdId, string Status, bool T
         => new(decision.AdId, decision.Status, decision.TrustGranted);
 }
 
+/// <summary>Элемент списка просроченных (архивных) объявлений.</summary>
+public sealed record ExpiredAdResponse(
+    Guid Id,
+    string Title,
+    string Description,
+    decimal Price,
+    string CityName,
+    string CategoryName,
+    string Contacts,
+    string AuthorEmail,
+    DateTimeOffset PublishedAt,
+    IReadOnlyList<AdPhotoResponse> Photos)
+{
+    /// <summary>Создаёт ответ из элемента списка просроченных объявлений.</summary>
+    public static ExpiredAdResponse From(ExpiredAdItem item)
+        => new(
+            item.Id,
+            item.Title,
+            item.Description,
+            item.Price,
+            item.CityName,
+            item.CategoryName,
+            item.Contacts,
+            item.AuthorEmail,
+            item.PublishedAt,
+            item.Photos
+                .Select(photo => new AdPhotoResponse(
+                    photo.Id,
+                    MediaUrls.Photo(item.Id, photo.FileName),
+                    MediaUrls.Photo(item.Id, photo.ThumbnailFileName),
+                    photo.ContentType,
+                    photo.ByteSize,
+                    photo.Width,
+                    photo.Height,
+                    photo.SortOrder))
+                .ToList());
+}
+
+/// <summary>Ответ о возврате просроченного объявления в публикацию.</summary>
+public sealed record AdReturnResponse(Guid AdId, string Status, DateTimeOffset PublishedAt)
+{
+    /// <summary>Создаёт ответ из результата возврата.</summary>
+    public static AdReturnResponse From(AdReturn result)
+        => new(result.AdId, result.Status, result.PublishedAt);
+}
+
 /// <summary>Запрос жалобы на объявление.</summary>
 public sealed record FileComplaintRequest(Guid AdId, string Reason);
 

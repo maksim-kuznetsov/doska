@@ -25,6 +25,22 @@ public sealed record ModerationQueueItem(
 /// <summary>Результат решения модератора по объявлению.</summary>
 public sealed record ModerationDecision(Guid AdId, string Status, bool TrustGranted);
 
+/// <summary>Элемент списка просроченных (архивных) объявлений с данными объявления и автора.</summary>
+public sealed record ExpiredAdItem(
+    Guid Id,
+    string Title,
+    string Description,
+    decimal Price,
+    string CityName,
+    string CategoryName,
+    string Contacts,
+    string AuthorEmail,
+    DateTimeOffset PublishedAt,
+    IReadOnlyList<AdPhotoSummary> Photos);
+
+/// <summary>Результат возврата просроченного объявления в публикацию.</summary>
+public sealed record AdReturn(Guid AdId, string Status, DateTimeOffset PublishedAt);
+
 /// <summary>Очередь проверки и решения модератора по объявлениям.</summary>
 public sealed class ModerationService(IAppDbContext db, IEmailSender email, TimeProvider clock)
 {
@@ -59,6 +75,58 @@ public sealed class ModerationService(IAppDbContext db, IEmailSender email, Time
                         photo.SortOrder))
                     .ToList()))
             .ToListAsync(cancellationToken);
+
+    /// <summary>Список просроченных (архивных) объявлений: от недавно опубликованных к старым.</summary>
+    public async Task<IReadOnlyList<ExpiredAdItem>> GetExpiredAsync(
+        CancellationToken cancellationToken = default)
+        => await db.Ads
+            .Where(ad => ad.Status == AdStatus.Archived)
+            .OrderByDescending(ad => ad.PublishedAt)
+            .Select(ad => new ExpiredAdItem(
+                ad.Id,
+                ad.Title,
+                ad.Description,
+                ad.Price,
+                ad.City!.Name,
+                ad.Category!.Name,
+                ad.Contacts,
+                ad.Author!.Email,
+                ad.PublishedAt,
+                ad.Photos
+                    .OrderBy(photo => photo.SortOrder)
+                    .Select(photo => new AdPhotoSummary(
+                        photo.Id,
+                        photo.FileName,
+                        photo.ThumbnailFileName,
+                        photo.ContentType,
+                        photo.ByteSize,
+                        photo.Width,
+                        photo.Height,
+                        photo.SortOrder))
+                    .ToList()))
+            .ToListAsync(cancellationToken);
+
+    /// <summary>Возвращает просроченное (архивное) объявление в публикацию на новый срок.</summary>
+    public async Task<AdReturn> ReturnAsync(
+        Guid adId,
+        CancellationToken cancellationToken = default)
+    {
+        var ad = await LoadAdAsync(adId, cancellationToken);
+
+        if (ad.Status != AdStatus.Archived)
+        {
+            throw new ServiceException(
+                ServiceErrorKind.Conflict,
+                "Вернуть в публикацию можно только просроченное (архивное) объявление.");
+        }
+
+        var now = clock.GetUtcNow();
+        ad.Renew(now);
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        return new AdReturn(ad.Id, ad.Status.ToString(), ad.PublishedAt);
+    }
 
     /// <summary>Одобряет объявление и учитывает одобрение для доверия автора.</summary>
     public async Task<ModerationDecision> ApproveAsync(

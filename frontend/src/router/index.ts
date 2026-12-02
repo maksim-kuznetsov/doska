@@ -14,6 +14,7 @@ import AdminUsersView from '../views/AdminUsersView.vue'
 import ComplaintsQueueView from '../views/ComplaintsQueueView.vue'
 import ConfirmEmailView from '../views/ConfirmEmailView.vue'
 import DesignSystemGuide from '../views/DesignSystemGuide.vue'
+import ExpiredAdsView from '../views/ExpiredAdsView.vue'
 import ForgotPasswordView from '../views/ForgotPasswordView.vue'
 import HomeView from '../views/HomeView.vue'
 import LoginView from '../views/LoginView.vue'
@@ -116,6 +117,12 @@ const routes: RouteRecordRaw[] = [
         path: 'complaints',
         name: 'complaints',
         component: ComplaintsQueueView,
+        meta: { requiresModerator: true },
+      },
+      {
+        path: 'expired',
+        name: 'expired-ads',
+        component: ExpiredAdsView,
         meta: { requiresModerator: true },
       },
       {

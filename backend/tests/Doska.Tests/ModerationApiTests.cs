@@ -239,6 +239,162 @@ public sealed class ModerationApiTests : IClassFixture<ApiFactory>, IAsyncLifeti
     }
 
     [Fact]
+    public async Task Anonymous_cannot_open_expired_list()
+    {
+        using var client = _factory.CreateClient();
+
+        var response = await client.GetAsync("/api/moderation/expired", TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Regular_user_is_forbidden_in_expired_list()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var client = _factory.CreateClient();
+        await RegisterAsync(client, UniqueEmail("plain"), ct);
+
+        var response = await client.GetAsync("/api/moderation/expired", ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Expired_list_shows_only_archived_ads_newest_first()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        var olderId = await CreateAdWithStatusAsync(
+            $"{TestAdPrefix}старое-{Guid.NewGuid():N}",
+            DateTimeOffset.UtcNow.AddDays(-30),
+            AdStatus.Archived);
+        var newerPublished = DateTimeOffset.UtcNow.AddDays(-8);
+        var newerId = await CreateAdWithStatusAsync(
+            $"{TestAdPrefix}новое-{Guid.NewGuid():N}",
+            newerPublished,
+            AdStatus.Archived);
+        var activeId = await CreateAdWithStatusAsync(
+            $"{TestAdPrefix}активное-{Guid.NewGuid():N}",
+            DateTimeOffset.UtcNow.AddDays(-1),
+            AdStatus.Active);
+
+        using var moderator = _factory.CreateClient();
+        await LoginAsync(moderator, await CreateStaffAsync(UserRole.Moderator), ct);
+
+        var list = await moderator.GetFromJsonAsync<List<ExpiredPayload>>("/api/moderation/expired", ct);
+
+        var ids = list!.Select(item => item.Id).ToList();
+        Assert.Contains(olderId, ids);
+        Assert.Contains(newerId, ids);
+        Assert.DoesNotContain(activeId, ids);
+        Assert.True(
+            ids.IndexOf(newerId) < ids.IndexOf(olderId),
+            "Свежие объявления должны идти раньше старых.");
+
+        var item = Assert.Single(list!, candidate => candidate.Id == newerId);
+        Assert.Equal("Описание объявления", item.Description);
+        Assert.Equal(1000m, item.Price);
+        Assert.StartsWith("Город ", item.CityName);
+        Assert.StartsWith("Подраздел ", item.CategoryName);
+        Assert.Equal("+7 900 111-22-33", item.Contacts);
+        Assert.StartsWith("author-", item.AuthorEmail);
+        Assert.Equal(newerPublished, item.PublishedAt, TimeSpan.FromSeconds(1));
+
+        var photo = Assert.Single(item.Photos);
+        Assert.Contains($"/api/media/photos/{newerId}/", photo.Url);
+    }
+
+    [Fact]
+    public async Task Return_publishes_expired_ad_and_removes_it_from_list()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        var adId = await CreateAdWithStatusAsync(
+            $"{TestAdPrefix}{Guid.NewGuid():N}",
+            DateTimeOffset.UtcNow.AddDays(-10),
+            AdStatus.Archived);
+
+        using var moderator = _factory.CreateClient();
+        await LoginAsync(moderator, await CreateStaffAsync(UserRole.Moderator), ct);
+
+        var before = await moderator.GetFromJsonAsync<List<ExpiredPayload>>("/api/moderation/expired", ct);
+        Assert.Contains(adId, before!.Select(item => item.Id));
+
+        var returned = await moderator.PostJsonAsync($"/api/moderation/ads/{adId}/return", null, ct);
+        Assert.Equal(HttpStatusCode.OK, returned.StatusCode);
+
+        var payload = await returned.Content.ReadFromJsonAsync<ReturnPayload>(ct);
+        Assert.Equal("Active", payload!.Status);
+
+        var stored = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(ad => ad.Id == adId)
+            .Select(ad => new { ad.Status, ad.PublishedAt, ad.ReminderSentAt })
+            .FirstAsync(ct));
+
+        Assert.Equal(AdStatus.Active, stored.Status);
+        Assert.True(
+            stored.PublishedAt > DateTimeOffset.UtcNow.AddMinutes(-5),
+            "Срок публикации должен быть обновлён на текущий момент.");
+        Assert.Null(stored.ReminderSentAt);
+
+        var after = await moderator.GetFromJsonAsync<List<ExpiredPayload>>("/api/moderation/expired", ct);
+        Assert.DoesNotContain(adId, after!.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task Return_rejects_ad_that_is_not_archived()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        var authorEmail = UniqueEmail("trusted");
+        await RegisterAsync(author, authorEmail, ct);
+        await ConfirmEmailAsync(authorEmail);
+        await SetTrustAsync(authorEmail, true);
+
+        using var moderator = _factory.CreateClient();
+        await LoginAsync(moderator, await CreateStaffAsync(UserRole.Moderator), ct);
+
+        var active = await CreateAdAsync(author, ct);
+        Assert.Equal("Active", active.Status);
+
+        var response = await moderator.PostJsonAsync($"/api/moderation/ads/{active.Id}/return", null, ct);
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+
+        var status = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(candidate => candidate.Id == active.Id)
+            .Select(candidate => candidate.Status)
+            .FirstAsync(ct));
+
+        Assert.Equal(AdStatus.Active, status);
+    }
+
+    [Fact]
+    public async Task Regular_user_cannot_return_expired_ad()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        var adId = await CreateAdWithStatusAsync(
+            $"{TestAdPrefix}{Guid.NewGuid():N}",
+            DateTimeOffset.UtcNow.AddDays(-5),
+            AdStatus.Archived);
+
+        using var client = _factory.CreateClient();
+        await RegisterAsync(client, UniqueEmail("plain"), ct);
+
+        var response = await client.PostJsonAsync($"/api/moderation/ads/{adId}/return", null, ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Complaints_prevent_duplicates_and_can_hide_ad()
     {
         await EnsureDatabaseAsync();
@@ -444,9 +600,54 @@ public sealed class ModerationApiTests : IClassFixture<ApiFactory>, IAsyncLifeti
             return (city.Id, subsection.Id);
         });
 
+    private async Task<Guid> CreateAdWithStatusAsync(
+        string title,
+        DateTimeOffset publishedAt,
+        AdStatus status)
+        => await TestDatabase.WithServicesAsync(_factory, async provider =>
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var db = provider.GetRequiredService<AppDbContext>();
+            var passwordHasher = provider.GetRequiredService<IPasswordHasher>();
+            var suffix = Guid.NewGuid().ToString("N");
+
+            var section = TestData.CreateSection($"Раздел {suffix}");
+            db.Categories.Add(section);
+            await db.SaveChangesAsync(ct);
+
+            var subsection = TestData.CreateSubsection(section, $"Подраздел {suffix}");
+            var city = TestData.CreateCity($"Город {suffix}");
+            var author = TestData.CreateUser(
+                $"author-{suffix}@example.com",
+                passwordHash: passwordHasher.Hash(Password));
+
+            db.Categories.Add(subsection);
+            db.Cities.Add(city);
+            db.Users.Add(author);
+            await db.SaveChangesAsync(ct);
+
+            var ad = TestData.CreateAd(
+                author.Id,
+                subsection.Id,
+                city.Id,
+                title,
+                description: "Описание объявления",
+                contacts: "+7 900 111-22-33",
+                status: status,
+                publishedAt: publishedAt);
+
+            ad.MarkReminderSent(DateTimeOffset.UtcNow);
+            db.Ads.Add(ad);
+            await db.SaveChangesAsync(ct);
+
+            db.AdPhotos.Add(TestData.CreatePhoto(ad.Id));
+            await db.SaveChangesAsync(ct);
+
+            return ad.Id;
+        });
+
     private async Task<AdPayload> CreateAdAsync(HttpClient client, CancellationToken cancellationToken)
-    {
-        var (cityId, categoryId) = await EnsureCatalogAsync();
+    {        var (cityId, categoryId) = await EnsureCatalogAsync();
 
         using var content = new MultipartFormDataContent
         {
@@ -534,4 +735,18 @@ public sealed class ModerationApiTests : IClassFixture<ApiFactory>, IAsyncLifeti
         string Reason,
         int OpenComplaintsCount,
         DateTimeOffset CreatedAt);
+
+    private sealed record ExpiredPayload(
+        Guid Id,
+        string Title,
+        string Description,
+        decimal Price,
+        string CityName,
+        string CategoryName,
+        string Contacts,
+        string AuthorEmail,
+        DateTimeOffset PublishedAt,
+        List<PhotoPayload> Photos);
+
+    private sealed record ReturnPayload(Guid AdId, string Status, DateTimeOffset PublishedAt);
 }

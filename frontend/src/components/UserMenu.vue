@@ -54,6 +54,9 @@ function logout(close: () => void): void {
           <RouterLink v-if="canModerate" class="dropdown__item" to="/complaints" @click="close">
             Жалобы
           </RouterLink>
+          <RouterLink v-if="canModerate" class="dropdown__item" to="/expired" @click="close">
+            Просроченные
+          </RouterLink>
           <RouterLink v-if="isAdmin" class="dropdown__item" to="/admin/categories" @click="close">
             Категории
           </RouterLink>

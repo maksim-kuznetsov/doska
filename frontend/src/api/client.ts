@@ -88,6 +88,25 @@ export interface ModerationDecision {
   trustGranted: boolean
 }
 
+export interface ExpiredAdItem {
+  id: string
+  title: string
+  description: string
+  price: number
+  cityName: string
+  categoryName: string
+  contacts: string
+  authorEmail: string
+  publishedAt: string
+  photos: AdPhotoSummary[]
+}
+
+export interface AdReturn {
+  adId: string
+  status: string
+  publishedAt: string
+}
+
 export interface ComplaintQueueItem {
   id: string
   adId: string
@@ -376,6 +395,8 @@ export const api = {
       request<ModerationDecision>(`/moderation/ads/${id}/reject`, { method: 'POST', body: { reason } }),
     hide: (id: string, reason: string) =>
       request<ModerationDecision>(`/moderation/ads/${id}/hide`, { method: 'POST', body: { reason } }),
+    expired: () => request<ExpiredAdItem[]>('/moderation/expired'),
+    returnAd: (id: string) => request<AdReturn>(`/moderation/ads/${id}/return`, { method: 'POST' }),
   },
   complaints: {
     file: (adId: string, reason: string) =>
