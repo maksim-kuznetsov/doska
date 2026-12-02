@@ -15,7 +15,7 @@
   "commands": {
     "opsx": {
       "description": "Полный цикл OpenSpec: propose → apply → archive → commit",
-      "template": "Выполни полный цикл OpenSpec для: $ARGUMENTS\n\n1. Создай change со всеми артефактами (skill openspec-propose).\n2. Сразу примени его (skill openspec-apply-change) и прогони тесты `dotnet test` (для изменений интерфейса дополнительно `pnpm test` в каталоге `web`).\n3. Архивируй change (skill openspec-archive-change).\n4. Сделай git-коммиты на русском: сначала по изменениям кода, затем «Архивировать change <name>».\n\nМежду шагами подтверждений не спрашивай. Остановись и уточни только при существенной неоднозначности, меняющей объём работ или поведение."
+      "template": "Выполни полный цикл OpenSpec для: $ARGUMENTS\n\n1. Создай change со всеми артефактами (skill openspec-propose).\n2. Сразу примени его (skill openspec-apply-change) и прогони тесты `dotnet test` (для изменений интерфейса дополнительно `pnpm test` в каталоге `frontend`).\n3. После apply спроси пользователя, нужно ли код-ревью. Если да — запусти `ocr review --audience agent -B openspec/changes/<name>/proposal.md` (при необходимости с `--exclude \"ocr-report*.json,openspec/**\"`), исправь найденные замечания и перечисли, что исправлено.\n4. Архивируй change (skill openspec-archive-change).\n5. Сделай git-коммиты на русском: сначала по изменениям кода, затем «Архивировать change <name>».\n\nЕдинственное подтверждение, которое нужно спросить, — о код-ревью (шаг 3). Остальные шаги выполняй без пауз. Остановись и уточни только при существенной неоднозначности, меняющей объём работ или поведение."
     },
     "deploy": {
       "description": "Обновить production на VPS: бэкап, git pull, пересборка и проверка",

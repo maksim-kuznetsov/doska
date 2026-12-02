@@ -29,3 +29,6 @@ frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 frontend/blob-report/
+
+# Отчёты код-ревью OCR
+ocr-report*.json
