@@ -9,28 +9,24 @@
 
 ## 1. Требования
 
-- VPS с Ubuntu 24.04 LTS (подойдёт и 22.04), 1–2 vCPU, 2 ГБ RAM, 10 ГБ диска и больше.
-- Домен или поддомен, например `doska.example.com`, и доступ к управлению DNS.
+- Хост с Debian/Ubuntu, 1–2 vCPU, 2 ГБ RAM, 10 ГБ диска.
 - Доступ по SSH с правами `sudo`.
-- Открытые порты 22 (SSH), 80 и 443. Порт 80 нужен Let's Encrypt для проверки домена и перенаправления на HTTPS.
+- Доступен по LAN общему **edge-прокси** (Caddy): именно он завершает HTTPS и
+  выпускает сертификаты. Наружу этот хост порты не публикует.
 - Docker Engine и плагин `docker compose` (ставятся на шаге 1).
 
-Схема production:
+Схема production (TLS завершает общий edge-прокси, не этот хост):
 
 ```
-Интернет
-   |
-   | 80/443
-   v
-+-----------------+     +-------------------+     +----------------+     +------------+
-| Caddy           |---->| web (nginx)       |---->| api (.NET 10)  |---->| PostgreSQL |
-| HTTPS, ACME     |     | SPA, /api, media  |     |                |     | 17         |
-+-----------------+     +-------------------+     +----------------+     +------------+
-                              |                        |                      |
-                              +---- media-data --------+                 postgres-data
+Интернет ──80/8443──> роутер ──> edge (Caddy) ──> web (nginx) ──> api ──> PostgreSQL
+                                     │                 │             │
+                          doska.<домен>          медиа        media-data
 ```
 
-Сертификат выпускает Caddy автоматически. Наружу опубликованы только порты 80 и 443; API и база доступны только внутри сети compose.
+- Наружу опубликован только `web:8080` на LAN — к нему ходит edge-прокси.
+- `api` и `postgres` наружу не публикуются.
+- Внешний HTTPS — на порту **8443**; edge описан в репозитории mywishes
+  (`deploy/edge/`).
 
 ## 2. Инструкция 1. Чистая виртуалка
 
@@ -64,8 +60,7 @@ sudo apt update
 sudo apt upgrade -y
 sudo apt install -y ufw git curl ca-certificates
 sudo ufw allow OpenSSH
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp
+sudo ufw allow from <edge-ip> to any port 8080 proto tcp
 sudo ufw enable
 sudo ufw status
 ```
@@ -146,9 +141,7 @@ nano .env
 POSTGRES_DB=doska
 POSTGRES_USER=doska
 POSTGRES_PASSWORD=<длинный случайный пароль>
-DOMAIN=doska.example.com
-ACME_EMAIL=admin@example.com
-App__PublicBaseUrl=https://doska.example.com
+App__PublicBaseUrl=https://doska.<домен>:8443
 # Google-вход необязателен; значения добавляются после создания OAuth-клиента (шаг 8).
 # Google__ClientId=<client id>
 # Google__ClientSecret=<client secret>
@@ -180,21 +173,25 @@ docker compose -f docker-compose.prod.yml up -d --build
 docker compose -f docker-compose.prod.yml ps
 ```
 
-Все сервисы должны быть `running`, а `postgres`, `api` и `web` — `healthy`. Смотрите журнал Caddy, если сертификат не выпускается:
+Все сервисы должны быть `running`, а `postgres`, `api` и `web` — `healthy`.
+TLS и сертификаты — на общем edge-прокси (его журнал — на edge-хосте:
+`journalctl -u caddy`).
+
+Проверки (локально, web отдаётся на LAN:8080):
 
 ```bash
-docker compose -f docker-compose.prod.yml logs -f caddy
+curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-Проверки:
+Сквозная проверка — через edge на внешнем адресе (порт `8443`):
 
 ```bash
-curl -I https://doska.example.com
-curl -fsS https://doska.example.com/api/health
-curl -I http://doska.example.com
+curl -I https://doska.<домен>:8443
+curl -fsS https://doska.<домен>:8443/api/health
+curl -I http://doska.<домен>
 ```
 
-Ожидается: HTTPS отвечает `200` и заголовком `Strict-Transport-Security`, `/api/health` возвращает `200`, HTTP перенаправляет на HTTPS.
+Ожидается: HTTPS отвечает `200` и заголовком `Strict-Transport-Security`, `/api/health` возвращает `200`, HTTP перенаправляет на `https://…:8443`.
 
 ### Шаг 6. Справочники и администратор
 
@@ -373,7 +370,7 @@ docker compose -f docker-compose.prod.yml up -d --build
 curl -fsS https://doska.example.com/api/health
 ```
 
-Тома `postgres-data`, `media-data` и `caddy-data` не удаляются, сертификат переиспользуется. Миграции откатом кода не отменяются: схема остаётся новой. Перед откатом проверьте, что предыдущая версия совместима с текущей схемой; миграции в проекте аддитивны.
+Тома `postgres-data` и `media-data` не удаляются; сертификаты — на edge. Миграции откатом кода не отменяются: схема остаётся новой. Перед откатом проверьте, что предыдущая версия совместима с текущей схемой; миграции в проекте аддитивны.
 
 Чтобы вернуться на актуальную ветку после отката:
 
@@ -390,8 +387,6 @@ docker compose -f docker-compose.prod.yml up -d --build
 | `POSTGRES_DB` | нет, по умолчанию `doska` | Имя базы. |
 | `POSTGRES_USER` | нет, по умолчанию `doska` | Пользователь базы. |
 | `POSTGRES_PASSWORD` | да | Пароль базы. Генерируйте случайным. |
-| `DOMAIN` | да | Домен для сертификата и сайта. |
-| `ACME_EMAIL` | да | Адрес для уведомлений Let's Encrypt. |
 | `App__PublicBaseUrl` | да | Публичный адрес сайта для ссылок в письмах и возврата после Google-входа. |
 | `Google__ClientId` | нет | Идентификатор OAuth-клиента Google; вместе с секретом включает Google-вход. |
 | `Google__ClientSecret` | нет | Секрет OAuth-клиента Google. Храните только в `.env`. |
@@ -507,7 +502,7 @@ rclone copy /srv/doska/backups remote:doska-backups --max-age 2d
 
 ```bash
 cd /srv/doska
-docker compose -f docker-compose.prod.yml stop caddy web
+docker compose -f docker-compose.prod.yml stop web api
 bash deploy/restore.sh backups/db-<дата>.sql.gz backups/media-<дата>.tgz
 ```
 
@@ -522,13 +517,13 @@ cd /srv/doska
 docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs --tail=200 api
 docker compose -f docker-compose.prod.yml logs --tail=200 web
-docker compose -f docker-compose.prod.yml logs --tail=200 caddy
+# журнал TLS/сертификатов — на edge-хосте: journalctl -u caddy
 ```
 
 | Симптом | Что проверить |
 | --- | --- |
-| Сайт не открывается | `ufw status`, `docker compose ps`, логи Caddy, DNS-запись. |
-| Сертификат не выпускается | A-запись, порт 80, лимиты Let's Encrypt, `docker compose logs caddy`. |
+| Сайт не открывается | `ufw status`, `docker compose ps`, DNS-запись, edge-прокси. |
+| Сертификат не выпускается | A-запись, порт 80, лимиты Let's Encrypt, `journalctl -u caddy` на edge. |
 | `502 Bad Gateway` | API не здоров: `docker compose ps`, `docker compose logs api`. |
 | Фотографии не открываются | том `media-data`, права, строка `X-Accel-Redirect` в логах API. |
 | API не пишет фото/письма, в логах `Permission denied` | Тома `media-data` и `data-protection-keys` и каталог `outbox` должны принадлежать UID 1654 (`app`); исправьте права по разделу 3, «Одноразово: права томов». |
@@ -563,10 +558,10 @@ Caddy по умолчанию не ограничивает размер тел�
 sudo grep 'client intended to send too large body' /var/log/nginx/error.log
 ```
 
-Проверить сертификаты Caddy:
+Проверить сертификаты — на edge-хосте:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec caddy caddy list-certificates
+caddy list-certificates
 ```
 
 ## 8. Правовые страницы и проверка Google OAuth

@@ -20,13 +20,8 @@ fi
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-180}"
 
-# Публичный адрес для проверки здоровья: App__PublicBaseUrl (может содержать порт),
-# иначе — https://<DOMAIN>.
+# Публичный адрес для проверки здоровья — из App__PublicBaseUrl (может содержать порт).
 public_base="$(grep -E '^App__PublicBaseUrl=' "$ROOT_DIR/.env" | tail -n1 | cut -d= -f2- | tr -d '\r' || true)"
-if [[ -z "$public_base" ]]; then
-    domain="$(grep -E '^DOMAIN=' "$ROOT_DIR/.env" | tail -n1 | cut -d= -f2- | tr -d '\r' || true)"
-    [[ -n "$domain" ]] && public_base="https://$domain"
-fi
 health_url="${public_base%/}/api/health"
 
 wait_api_healthy() {

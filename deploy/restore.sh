@@ -43,7 +43,7 @@ if [[ "$answer" != "yes" ]]; then
 fi
 
 echo "Остановка сайта..."
-compose stop caddy web api
+compose stop web api
 
 echo "Очистка схемы public..."
 compose exec -T postgres sh -c \
