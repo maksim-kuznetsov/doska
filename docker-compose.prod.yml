@@ -75,26 +75,7 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  caddy:
-    image: caddy:2-alpine
-    environment:
-      DOMAIN: ${DOMAIN:?задайте DOMAIN в .env}
-      ACME_EMAIL: ${ACME_EMAIL:?задайте ACME_EMAIL в .env}
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy-data:/data
-      - caddy-config:/config
-    depends_on:
-      web:
-        condition: service_healthy
-    restart: unless-stopped
-
 volumes:
   postgres-data:
   media-data:
   data-protection-keys:
-  caddy-data:
-  caddy-config:
