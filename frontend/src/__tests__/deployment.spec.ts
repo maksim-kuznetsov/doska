@@ -14,18 +14,15 @@ describe('Конфигурация развёртывания', () => {
     expect(compose).toContain('ConnectionStrings__Default')
   })
 
-  it('описывает HTTPS через Caddy и не публикует порт веб-сервера', () => {
+  it('публикует web на LAN-порт, TLS завершает общий edge', () => {
     const compose = read('docker-compose.prod.yml')
-    const webBlock = / {2}web:\r?\n([\s\S]*?)\r?\n {2}caddy:/.exec(compose)?.[1] ?? ''
+    const webBlock = / {2}web:\r?\n([\s\S]*?)\r?\nvolumes:/.exec(compose)?.[1] ?? ''
 
-    expect(compose).toContain('caddy:')
-    expect(compose).toContain('caddy:2-alpine')
-    expect(compose).toContain('${DOMAIN:?')
-    expect(compose).toContain('${ACME_EMAIL:?')
-    expect(compose).toContain('./deploy/Caddyfile')
-    expect(webBlock).toContain('expose:')
-    expect(webBlock).not.toMatch(/^ {4}ports:/m)
-    expect(read('deploy/Caddyfile')).toContain('reverse_proxy web:80')
+    // Локальный Caddy убран: HTTPS завершает общий edge-прокси, doska отдаёт
+    // web-контейнер в LAN; к нему ходит edge.
+    expect(compose).not.toContain('caddy:')
+    expect(webBlock).not.toBe('')
+    expect(webBlock).toContain('"8080:80"')
   })
 
   it('веб-сервер проксирует API и отдаёт медиа внутренним путём', () => {
