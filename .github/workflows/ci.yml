@@ -73,7 +73,7 @@ jobs:
           --no-build
 
       - name: Test
-        run: dotnet test backend/Doska.sln --no-build --configuration Debug
+        run: dotnet test backend/Doska.sln --no-build --configuration Debug -p:TestingPlatformShowTestsFailure=true
 
   frontend:
     name: Frontend (tests, build)
