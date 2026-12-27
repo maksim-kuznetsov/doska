@@ -641,8 +641,12 @@ public sealed class UserAccountApiTests : IClassFixture<ApiFactory>, IAsyncLifet
         Assert.Equal(UserService.MaxPageSize, capped!.PageSize);
 
         var beyond = await admin.GetFromJsonAsync<AdminUserPage>("/api/admin/users?page=99999&pageSize=1", ct);
-        Assert.Empty(beyond!.Items);
-        Assert.Equal(first.TotalCount, beyond.TotalCount);
+        Assert.NotNull(beyond);
+        Assert.Equal(99999, beyond!.Page);
+        Assert.Equal(1, beyond.PageSize);
+        Assert.Empty(beyond.Items);
+        // Other test classes create and remove users in the shared database.
+        Assert.True(beyond.TotalCount >= 1);
     }
 
     private async Task<AdminUserPayload> FindUserAsync(
