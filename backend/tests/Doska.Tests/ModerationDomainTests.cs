@@ -40,7 +40,7 @@ public sealed class ModerationDomainTests
     {
         var ad = CreateAd(trustedAuthor: true);
 
-        Assert.Throws<InvalidOperationException>(() => ad.Approve(Now));
+        Assert.Throws<InvalidAdTransitionException>(() => ad.Approve(Now));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class ModerationDomainTests
     public void Hide_requires_active_ad_and_reason()
     {
         var onModeration = CreateAd(trustedAuthor: false);
-        Assert.Throws<InvalidOperationException>(() => onModeration.Hide("причина", Now));
+        Assert.Throws<InvalidAdTransitionException>(() => onModeration.Hide("причина", Now));
 
         var active = CreateAd(trustedAuthor: true);
         Assert.Throws<ArgumentException>(() => active.Hide(string.Empty, Now));

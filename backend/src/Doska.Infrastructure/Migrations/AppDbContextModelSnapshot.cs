@@ -56,6 +56,10 @@ namespace Doska.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<bool>("HasBeenApproved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("has_been_approved");
+
                     b.Property<string>("ModerationReason")
                         .HasColumnType("text")
                         .HasColumnName("moderation_reason");
@@ -87,6 +91,12 @@ namespace Doska.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id")
                         .HasName("pk_ads");
@@ -334,10 +344,12 @@ namespace Doska.Infrastructure.Migrations
                         .HasColumnName("id");
 
                     b.Property<int>("ApprovedAdsCount")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer")
                         .HasColumnName("approved_ads_count");
 
                     b.Property<DateTimeOffset?>("BlockedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("blocked_at");
 
@@ -371,10 +383,12 @@ namespace Doska.Infrastructure.Migrations
                         .HasColumnName("has_password");
 
                     b.Property<bool>("IsEmailConfirmed")
+                        .IsConcurrencyToken()
                         .HasColumnType("boolean")
                         .HasColumnName("is_email_confirmed");
 
                     b.Property<bool>("IsTrusted")
+                        .IsConcurrencyToken()
                         .HasColumnType("boolean")
                         .HasColumnName("is_trusted");
 
@@ -383,6 +397,19 @@ namespace Doska.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("password_hash");
+
+                    b.Property<Guid?>("PasswordVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("password_version");
+
+                    b.PrimitiveCollection<DateTimeOffset[]>("RecentAdSubmissions")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone[]")
+                        .HasColumnName("recent_ad_submissions")
+                        .HasDefaultValueSql("ARRAY[]::timestamp with time zone[]");
 
                     b.Property<string>("Role")
                         .IsRequired()

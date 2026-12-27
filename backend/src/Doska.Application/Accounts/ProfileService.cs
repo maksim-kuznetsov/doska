@@ -49,7 +49,7 @@ public sealed class ProfileService(
     }
 
     /// <summary>Меняет пароль пользователя, проверяя текущий пароль.</summary>
-    public async Task ChangePasswordAsync(
+    public async Task<AuthenticatedUser> ChangePasswordAsync(
         Guid userId,
         string? currentPassword,
         string newPassword,
@@ -67,5 +67,6 @@ public sealed class ProfileService(
         AuthService.ValidatePassword(newPassword);
         user.SetPassword(passwordHasher.Hash(newPassword), clock.GetUtcNow());
         await db.SaveChangesAsync(cancellationToken);
+        return AuthenticatedUser.From(user);
     }
 }

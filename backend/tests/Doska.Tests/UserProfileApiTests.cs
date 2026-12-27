@@ -145,12 +145,17 @@ public sealed class UserProfileApiTests : IClassFixture<ApiFactory>, IAsyncLifet
 
         using var client = _factory.CreateClient();
         var email = await RegisterAsync(client, ct);
+        using var otherSession = _factory.CreateClient();
+        var otherLogin = await otherSession.PostJsonAsync("/api/auth/login", new { email, password = Password }, ct);
+        Assert.Equal(HttpStatusCode.OK, otherLogin.StatusCode);
 
         var changed = await client.PostJsonAsync(
             "/api/account/password",
             new { currentPassword = Password, newPassword = NewPassword },
             ct);
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otherSession.GetAsync("/api/auth/me", ct)).StatusCode);
 
         using var newClient = _factory.CreateClient();
         var newLogin = await newClient.PostJsonAsync(

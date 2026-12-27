@@ -5,6 +5,9 @@ namespace Doska.Domain.Entities;
 /// <summary>Объявление.</summary>
 public class Ad : Entity
 {
+    /// <summary>Объявление уже прошло модерацию и не учитывается повторно для доверия.</summary>
+    public bool HasBeenApproved { get; private set; }
+
     /// <summary>Срок публикации объявления в днях.</summary>
     public const int LifetimeDays = 7;
 
@@ -107,18 +110,22 @@ public class Ad : Entity
     /// и фиксирует дату публикации.
     /// </summary>
     /// <param name="now">Момент принятия решения.</param>
+    /// <returns>Было ли это первым одобрением объявления.</returns>
     /// <exception cref="InvalidOperationException">Объявление не находится на проверке.</exception>
-    public void Approve(DateTimeOffset now)
+    public bool Approve(DateTimeOffset now)
     {
         if (Status != AdStatus.OnModeration)
         {
-            throw new InvalidOperationException("Одобрить можно только объявление на проверке.");
+            throw new InvalidAdTransitionException("Одобрить можно только объявление на проверке.");
         }
 
+        var firstApproval = !HasBeenApproved;
+        HasBeenApproved = true;
         Status = AdStatus.Active;
         PublishedAt = now;
         ModerationReason = null;
         MarkUpdated(now);
+        return firstApproval;
     }
 
     /// <summary>
@@ -132,7 +139,7 @@ public class Ad : Entity
     {
         if (Status != AdStatus.OnModeration)
         {
-            throw new InvalidOperationException("Отклонить можно только объявление на проверке.");
+            throw new InvalidAdTransitionException("Отклонить можно только объявление на проверке.");
         }
 
         if (string.IsNullOrWhiteSpace(reason))
@@ -156,7 +163,7 @@ public class Ad : Entity
     {
         if (Status != AdStatus.Active)
         {
-            throw new InvalidOperationException("Скрыть можно только активное объявление.");
+            throw new InvalidAdTransitionException("Скрыть можно только активное объявление.");
         }
 
         if (string.IsNullOrWhiteSpace(reason))
@@ -179,7 +186,7 @@ public class Ad : Entity
     {
         if (Status is not (AdStatus.Active or AdStatus.Archived or AdStatus.Sold))
         {
-            throw new InvalidOperationException(
+            throw new InvalidAdTransitionException(
                 "Редактировать можно только активное, архивное или проданное объявление.");
         }
 
@@ -238,7 +245,7 @@ public class Ad : Entity
     {
         if (Status != AdStatus.Active)
         {
-            throw new InvalidOperationException("Продать можно только активное объявление.");
+            throw new InvalidAdTransitionException("Продать можно только активное объявление.");
         }
 
         Status = AdStatus.Sold;
@@ -256,7 +263,7 @@ public class Ad : Entity
     {
         if (Status != AdStatus.Sold)
         {
-            throw new InvalidOperationException("Вернуть в продажу можно только проданное объявление.");
+            throw new InvalidAdTransitionException("Вернуть в продажу можно только проданное объявление.");
         }
 
         if (trustedAuthor)
@@ -281,7 +288,7 @@ public class Ad : Entity
     {
         if (Status != AdStatus.Active)
         {
-            throw new InvalidOperationException("Архивировать можно только активное объявление.");
+            throw new InvalidAdTransitionException("Архивировать можно только активное объявление.");
         }
 
         Status = AdStatus.Archived;
@@ -297,7 +304,7 @@ public class Ad : Entity
     {
         if (Status is not (AdStatus.Active or AdStatus.Archived))
         {
-            throw new InvalidOperationException(
+            throw new InvalidAdTransitionException(
                 "Продлить можно только активное или архивное объявление.");
         }
 

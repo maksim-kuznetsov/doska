@@ -18,7 +18,8 @@ public sealed record AuthenticatedUser(
     string? DisplayName,
     string? Contacts,
     bool HasPassword,
-    bool IsGoogleLinked)
+    bool IsGoogleLinked,
+    Guid? PasswordVersion = null)
 {
     /// <summary>Создаёт сведения о пользователе из сущности.</summary>
     public static AuthenticatedUser From(User user)
@@ -31,7 +32,8 @@ public sealed record AuthenticatedUser(
             user.DisplayName,
             user.Contacts,
             user.HasPassword,
-            user.GoogleSubject is not null);
+            user.GoogleSubject is not null,
+            user.PasswordVersion);
 }
 
 /// <summary>Регистрация, вход и подтверждение email.</summary>
@@ -154,6 +156,7 @@ public sealed class AuthService(
             throw new ServiceException(ServiceErrorKind.Validation, "Ссылка подтверждения недействительна или устарела.");
         }
 
+        await using var transaction = await db.BeginTransactionAsync(cancellationToken);
         var consumed = await db.UserTokens
             .Where(candidate =>
                 candidate.Id == token.Id
@@ -172,6 +175,7 @@ public sealed class AuthService(
 
         user.ConfirmEmail(now);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>
@@ -306,6 +310,7 @@ public sealed class AuthService(
                 "Ссылка сброса недействительна или устарела. Запросите новую.");
         }
 
+        await using var transaction = await db.BeginTransactionAsync(cancellationToken);
         var consumed = await db.UserTokens
             .Where(candidate =>
                 candidate.Id == token.Id
@@ -326,6 +331,7 @@ public sealed class AuthService(
 
         user.SetPassword(passwordHasher.Hash(password), now);
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>Возвращает сведения о пользователе по идентификатору.</summary>

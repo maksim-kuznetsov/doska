@@ -23,6 +23,8 @@ public sealed class AdConfiguration : IEntityTypeConfiguration<Ad>
 
         builder.HasKey(ad => ad.Id);
 
+        builder.Property<uint>("Version").HasColumnName("xmin").IsRowVersion();
+
         builder.Property(ad => ad.Title).HasMaxLength(200).IsRequired();
         builder.Property(ad => ad.Description).HasColumnType("text").IsRequired();
         builder.Property(ad => ad.Price).HasColumnType("numeric(12,2)").IsRequired();

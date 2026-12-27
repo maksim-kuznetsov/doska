@@ -1,5 +1,6 @@
 using Doska.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Doska.Application.Abstractions;
 
@@ -32,4 +33,7 @@ public interface IAppDbContext
 
     /// <summary>Сохраняет изменения.</summary>
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Объединяет несколько операций с базой в одну транзакцию.</summary>
+    Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default);
 }

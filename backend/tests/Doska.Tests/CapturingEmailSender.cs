@@ -7,13 +7,21 @@ namespace Doska.Tests;
 public sealed class CapturingEmailSender : IEmailSender
 {
     private readonly ConcurrentQueue<SentEmail> _messages = new();
+    private readonly ConcurrentDictionary<string, byte> _failedDeliveries = new();
 
     /// <summary>Отправленные письма.</summary>
     public IReadOnlyCollection<SentEmail> Messages => _messages.ToArray();
 
+    public void FailNextDeliveryTo(string email) => _failedDeliveries.TryAdd(email, 0);
+
     /// <inheritdoc />
     public Task SendAsync(string email, string subject, string body, CancellationToken cancellationToken = default)
     {
+        if (_failedDeliveries.TryRemove(email, out _))
+        {
+            throw new IOException("Сбой отправки письма для проверки повторной попытки.");
+        }
+
         _messages.Enqueue(new SentEmail(email, subject, body));
         return Task.CompletedTask;
     }

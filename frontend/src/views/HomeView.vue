@@ -38,37 +38,17 @@ const sections = ref<SectionOption[]>([])
 
 const totalPages = computed(() => Math.max(1, Math.ceil(totalCount.value / pageSize.value)))
 
-function syncFromRoute(): void {
-  Object.assign(filters, readFilters(route.query as Record<string, unknown>))
-}
-
-async function load(): Promise<void> {
-  loading.value = true
-  error.value = ''
-
-  try {
-    const result = await api.ads.search(toSearchParams(filters))
-    items.value = result.items
-    totalCount.value = result.totalCount
-    pageSize.value = result.pageSize
-  } catch (cause) {
-    error.value = messageOf(cause, 'Не удалось загрузить объявления.')
-    items.value = []
-    totalCount.value = 0
-  } finally {
-    loading.value = false
-  }
-}
-
 function applyFilters(): void {
   void router.push({ name: 'home', query: toRouteQuery({ ...filters, page: 1 }) })
 }
 
 function resetFilters(): void {
+  Object.assign(filters, defaultFeedFilters)
   void router.push({ name: 'home', query: {} })
 }
 
-function applySort(): void {
+function applySort(sort: FeedFilters['sort']): void {
+  filters.sort = sort
   applyFilters()
 }
 
@@ -78,17 +58,41 @@ function goToPage(page: number): void {
 
 watch(
   () => route.query,
-  async () => {
-    syncFromRoute()
-    await load()
+  async (query, _previous, onCleanup) => {
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+
+    const activeFilters = readFilters(query)
+    Object.assign(filters, activeFilters)
+    loading.value = true
+    error.value = ''
+
+    try {
+      const result = await api.ads.search(toSearchParams(activeFilters))
+      if (current) {
+        items.value = result.items
+        totalCount.value = result.totalCount
+        pageSize.value = result.pageSize
+      }
+    } catch (cause) {
+      if (current) {
+        error.value = messageOf(cause, 'Не удалось загрузить объявления.')
+        items.value = []
+        totalCount.value = 0
+      }
+    } finally {
+      if (current) {
+        loading.value = false
+      }
+    }
   },
+  { immediate: true },
 )
 
 onMounted(async () => {
-  syncFromRoute()
-
   await Promise.all([
-    load(),
     api.catalog.cities().then(
       (list) => {
         cities.value = list

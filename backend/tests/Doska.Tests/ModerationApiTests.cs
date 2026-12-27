@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Doska.Application.Abstractions;
+using Doska.Application.Moderation;
 using Doska.Domain.Entities;
 using Doska.Domain.Enums;
 using Doska.Infrastructure.Persistence;
@@ -153,6 +154,82 @@ public sealed class ModerationApiTests : IClassFixture<ApiFactory>, IAsyncLifeti
 
         var publishedImmediately = await CreateAdAsync(author, ct);
         Assert.Equal("Active", publishedImmediately.Status);
+    }
+
+    [Fact]
+    public async Task Repeat_approval_after_edits_does_not_count_towards_trust_again()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        var authorUser = await RegisterAsync(author, UniqueEmail("author"), ct);
+        await ConfirmEmailAsync(authorUser.Email);
+        using var moderator = _factory.CreateClient();
+        await LoginAsync(moderator, await CreateStaffAsync(UserRole.Moderator), ct);
+        var ad = await CreateAdAsync(author, ct);
+        var stored = await TestDatabase.WithContextAsync(_factory, db =>
+            db.Ads.SingleAsync(item => item.Id == ad.Id, ct));
+        var approveUrl = $"/api/moderation/ads/{ad.Id}/approve";
+        Assert.Equal(HttpStatusCode.OK, (await moderator.PostJsonAsync(approveUrl, null, ct)).StatusCode);
+
+        for (var index = 0; index < 2; index++)
+        {
+            var updated = await author.PutJsonAsync($"/api/ads/{ad.Id}", new
+            {
+                title = $"{TestAdPrefix}{ad.Id}-{index}",
+                description = "Изменённое описание",
+                price = 1000m,
+                stored.CityId,
+                stored.CategoryId,
+                stored.Contacts,
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+            var decision = await moderator.PostJsonAsync(approveUrl, null, ct);
+            Assert.Equal(HttpStatusCode.OK, decision.StatusCode);
+        }
+
+        var account = await TestDatabase.WithContextAsync(_factory, db =>
+            db.Users.AsNoTracking().SingleAsync(user => user.Id == authorUser.Id, ct));
+        Assert.Equal(1, account.ApprovedAdsCount);
+        Assert.False(account.IsTrusted);
+    }
+
+    [Fact]
+    public async Task A_stale_moderator_cannot_overwrite_a_committed_decision()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        var authorUser = await RegisterAsync(author, UniqueEmail("author"), ct);
+        await ConfirmEmailAsync(authorUser.Email);
+        using var moderator = _factory.CreateClient();
+        await LoginAsync(moderator, await CreateStaffAsync(UserRole.Moderator), ct);
+        var ad = await CreateAdAsync(author, ct);
+
+        await TestDatabase.WithServicesAsync(_factory, async provider =>
+        {
+            var staleContext = provider.GetRequiredService<AppDbContext>();
+            await staleContext.Ads.SingleAsync(item => item.Id == ad.Id, ct);
+            var reject = await moderator.PostJsonAsync(
+                $"/api/moderation/ads/{ad.Id}/reject", new { reason = "Причина" }, ct);
+            Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
+
+            var service = provider.GetRequiredService<ModerationService>();
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ApproveAsync(ad.Id, ct));
+            return 0;
+        });
+
+        var approve = await moderator.PostJsonAsync($"/api/moderation/ads/{ad.Id}/approve", null, ct);
+        Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
+
+        var decision = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(item => item.Id == ad.Id)
+            .Select(item => new { item.Status, item.Author!.ApprovedAdsCount })
+            .SingleAsync(ct));
+        Assert.Equal(AdStatus.Rejected, decision.Status);
+        Assert.Equal(0, decision.ApprovedAdsCount);
     }
 
     [Fact]
@@ -455,6 +532,16 @@ public sealed class ModerationApiTests : IClassFixture<ApiFactory>, IAsyncLifeti
         var adPhoto = Assert.Single(complaint.AdPhotos);
         Assert.Contains($"/api/media/photos/{ad.Id}/", adPhoto.Url);
 
+        _factory.Emails.FailNextDeliveryTo(authorEmail);
+        var failed = await moderator.PostJsonAsync(
+            $"/api/complaints/{complaint.Id}/resolve",
+            new { hideAd = true, hideReason = "Правила нарушены" },
+            ct);
+        Assert.Equal(HttpStatusCode.InternalServerError, failed.StatusCode);
+
+        var stillOpen = await moderator.GetFromJsonAsync<List<ComplaintPayload>>("/api/complaints/queue", ct);
+        Assert.Equal("Active", Assert.Single(stillOpen!, item => item.Id == complaint.Id).AdStatus);
+
         var resolved = await moderator.PostJsonAsync(
             $"/api/complaints/{complaint.Id}/resolve",
             new { hideAd = true, hideReason = "Правила нарушены" },
@@ -465,6 +552,9 @@ public sealed class ModerationApiTests : IClassFixture<ApiFactory>, IAsyncLifeti
             _factory,
             db => db.Ads.Where(candidate => candidate.Id == ad.Id).Select(candidate => candidate.Status).FirstAsync(ct));
         Assert.Equal(AdStatus.Hidden, status);
+        Assert.Single(
+            _factory.Emails.Messages,
+            message => message.Email == authorEmail && message.Subject == "Объявление скрыто");
 
         var again = await moderator.PostJsonAsync(
             $"/api/complaints/{complaint.Id}/resolve",

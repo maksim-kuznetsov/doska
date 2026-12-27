@@ -32,7 +32,7 @@ compose exec -T postgres sh -c 'pg_dump --clean --if-exists --no-owner -U "$POST
     | gzip > "$db_file"
 
 echo "Архив медиафайлов..."
-compose exec -T api tar -czf - -C /var/www/media . > "$media_file"
+compose exec -T api tar --exclude='./.doska-restore' -czf - -C /var/www/media . > "$media_file"
 
 echo "Удаление копий старше $BACKUP_KEEP_DAYS дней..."
 find "$BACKUP_DIR" -maxdepth 1 -type f \

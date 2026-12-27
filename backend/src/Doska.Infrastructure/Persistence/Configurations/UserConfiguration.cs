@@ -18,12 +18,20 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(user => user.Email).HasMaxLength(320).IsRequired();
         builder.Property(user => user.PasswordHash).HasMaxLength(200).IsRequired();
+        builder.Property(user => user.PasswordVersion).IsConcurrencyToken();
         builder.Property(user => user.HasPassword).IsRequired();
         builder.Property(user => user.GoogleSubject).HasMaxLength(255);
         builder.Property(user => user.DisplayName).HasMaxLength(100);
         builder.Property(user => user.Contacts).HasMaxLength(500);
+        builder.Property(user => user.IsTrusted).IsConcurrencyToken();
+        builder.Property(user => user.IsEmailConfirmed).IsConcurrencyToken();
+        builder.Property(user => user.ApprovedAdsCount).IsConcurrencyToken();
+        builder.Property(user => user.RecentAdSubmissions)
+            .HasColumnType("timestamp with time zone[]")
+            .HasDefaultValueSql("ARRAY[]::timestamp with time zone[]")
+            .IsConcurrencyToken();
         builder.Property(user => user.Role).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(user => user.BlockedAt).HasColumnType("timestamp with time zone");
+        builder.Property(user => user.BlockedAt).HasColumnType("timestamp with time zone").IsConcurrencyToken();
         builder.Property(user => user.CreatedAt).HasColumnType("timestamp with time zone").IsRequired();
         builder.Property(user => user.UpdatedAt).HasColumnType("timestamp with time zone").IsRequired();
 

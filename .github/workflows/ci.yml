@@ -147,6 +147,9 @@ jobs:
             bash -n "$file"
           done
 
+      - name: Test backup restoration
+        run: bash scripts/test-restore.sh
+
   production-images:
     name: Production images
     runs-on: ubuntu-latest

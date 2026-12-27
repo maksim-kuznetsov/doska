@@ -1,6 +1,8 @@
 using Doska.Api.Contracts;
 using Doska.Api.Infrastructure;
 using Doska.Application.Accounts;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -31,12 +33,15 @@ public sealed class AccountController(ProfileService profileService) : Controlle
         [FromBody] ChangePasswordRequest request,
         CancellationToken cancellationToken)
     {
-        await profileService.ChangePasswordAsync(
+        var user = await profileService.ChangePasswordAsync(
             User.GetRequiredUserId(),
             request.CurrentPassword,
             request.NewPassword,
             cancellationToken);
 
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme,
+            ClaimsPrincipalExtensions.CreateSessionPrincipal(user));
         return NoContent();
     }
 }

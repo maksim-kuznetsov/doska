@@ -1,3 +1,6 @@
+using Doska.Api.Infrastructure;
+using Doska.Application.Ads;
+using Doska.Domain.Enums;
 using Doska.Infrastructure.Common;
 using Doska.Infrastructure.Media;
 using Microsoft.AspNetCore.Authorization;
@@ -16,16 +19,25 @@ namespace Doska.Api.Controllers;
 [AllowAnonymous]
 public sealed class MediaController(
     IHostEnvironment environment,
-    IOptions<MediaOptions> options) : ControllerBase
+    IOptions<MediaOptions> options,
+    AdService adService) : ControllerBase
 {
     /// <summary>Возвращает фотографию или уменьшенную копию.</summary>
     [HttpGet("{adId:guid}/{fileName}")]
-    public IActionResult Get(Guid adId, string fileName)
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Get(Guid adId, string fileName, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(fileName)
             || fileName is "." or ".."
             || fileName.Any(symbol => !(char.IsAsciiLetterOrDigit(symbol) || symbol is '.' or '_' or '-'))
             || Path.GetFileName(fileName) != fileName)
+        {
+            return NotFound();
+        }
+
+        var canModerate = User.IsInRole(nameof(UserRole.Moderator)) || User.IsInRole(nameof(UserRole.Admin));
+        if (!await adService.CanReadPhotoAsync(
+            adId, fileName, User.GetUserIdOrNull(), canModerate, cancellationToken))
         {
             return NotFound();
         }

@@ -108,6 +108,38 @@ public sealed class ExpiryReminderTests : IClassFixture<ApiFactory>, IAsyncLifet
     }
 
     [Fact]
+    public async Task Failed_delivery_stays_pending_and_can_be_retried()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var marker = Guid.NewGuid().ToString("N");
+        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddDays(-6.5));
+        var authorEmail = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(ad => ad.Id == adId)
+            .Select(ad => ad.Author!.Email)
+            .SingleAsync(ct));
+        _factory.Emails.FailNextDeliveryTo(authorEmail);
+
+        await RunRemindersAsync(ct);
+
+        var failed = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(ad => ad.Id == adId)
+            .Select(ad => ad.ReminderSentAt)
+            .SingleAsync(ct));
+        Assert.Null(failed);
+        Assert.Equal(0, CountEmails(marker));
+
+        await Task.WhenAll(RunRemindersAsync(ct), RunRemindersAsync(ct));
+
+        Assert.Equal(1, CountEmails(marker));
+        var succeeded = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(ad => ad.Id == adId)
+            .Select(ad => ad.ReminderSentAt)
+            .SingleAsync(ct));
+        Assert.NotNull(succeeded);
+    }
+
+    [Fact]
     public async Task Renewal_resets_reminder_for_the_new_term()
     {
         await EnsureDatabaseAsync();

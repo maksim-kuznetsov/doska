@@ -101,4 +101,13 @@ describe('AdFormView', () => {
 
     expect(contactsValue(wrapper)).toBe('Пётр +7 111 111-11-11')
   })
+
+  it('разрешает цену с копейками при создании объявления', async () => {
+    const wrapper = await mountView(null)
+    const price = wrapper.get<HTMLInputElement>('#ad-price')
+
+    await price.setValue('123.45')
+
+    expect(price.element.checkValidity()).toBe(true)
+  })
 })

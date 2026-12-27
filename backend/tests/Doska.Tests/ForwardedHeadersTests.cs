@@ -4,6 +4,7 @@ using Doska.Application.Abstractions;
 using Doska.Domain.Entities;
 using Doska.Domain.Enums;
 using Doska.Infrastructure.Persistence;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -99,7 +100,8 @@ public sealed class ForwardedHeadersTests
             builder.UseSetting("Ads:ArchiveBackgroundService", "false");
             builder.UseSetting(
                 "ConnectionStrings:Default",
-                "Host=localhost;Port=5433;Database=doska;Username=doska;Password=doska");
+                Environment.GetEnvironmentVariable("ConnectionStrings__Default")
+                    ?? "Host=localhost;Port=5433;Database=doska;Username=doska;Password=doska");
             builder.UseSetting(
                 "Media:RootPath",
                 Path.Combine(AppContext.BaseDirectory, "test-media"));
@@ -109,7 +111,11 @@ public sealed class ForwardedHeadersTests
             builder.UseSetting("Email:From", "no-reply@doska.example.com");
             builder.UseSetting("Logging:EventLog:LogLevel:Default", "None");
 
-            builder.ConfigureServices(services => services.AddSingleton<IEmailSender>(new CapturingEmailSender()));
+            builder.ConfigureServices(services =>
+            {
+                services.AddSingleton<IEmailSender>(new CapturingEmailSender());
+                services.AddSingleton<IDataProtectionProvider, EphemeralDataProtectionProvider>();
+            });
         }
     }
 }

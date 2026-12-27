@@ -1,6 +1,8 @@
 using Doska.Application.Common;
+using Doska.Domain.Entities;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Doska.Api.Infrastructure;
 
@@ -19,6 +21,8 @@ public sealed class ServiceExceptionHandler(ILogger<ServiceExceptionHandler> log
         var (statusCode, title) = exception switch
         {
             ServiceException serviceException => (StatusCodeFor(serviceException.Kind), serviceException.Message),
+            InvalidAdTransitionException transition => (StatusCodes.Status409Conflict, transition.Message),
+            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Данные изменились. Обновите страницу и повторите действие."),
             ArgumentException argumentException => (StatusCodes.Status400BadRequest, argumentException.Message),
             _ => (0, string.Empty),
         };

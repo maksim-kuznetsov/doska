@@ -5,11 +5,13 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Doska.Application.Abstractions;
 using Doska.Application.Accounts;
+using Doska.Application.Auth;
 using Doska.Domain.Entities;
 using Doska.Domain.Enums;
 using Doska.Infrastructure.Persistence;
 using Doska.Tests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Doska.Tests;
@@ -314,6 +316,73 @@ public sealed class UserAccountApiTests : IClassFixture<ApiFactory>, IAsyncLifet
             new { token, password = "another123" },
             ct);
         Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reset_password_revokes_active_sessions()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var signedIn = _factory.CreateClient();
+        var email = await RegisterAsync(signedIn, ct);
+        using var recovery = _factory.CreateClient();
+        var token = await RequestResetTokenAsync(recovery, email, ct);
+
+        var reset = await recovery.PostJsonAsync("/api/auth/reset-password", new { token, password = NewPassword }, ct);
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await signedIn.GetAsync("/api/auth/me", ct)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(TokenPurpose.EmailConfirmation)]
+    [InlineData(TokenPurpose.PasswordReset)]
+    public async Task Failed_account_update_does_not_consume_token(TokenPurpose purpose)
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+        using var client = _factory.CreateClient();
+        var email = await RegisterAsync(client, ct);
+        var isReset = purpose == TokenPurpose.PasswordReset;
+        var token = isReset ? await RequestResetTokenAsync(client, email, ct) : GetConfirmationToken(email);
+
+        await TestDatabase.WithServicesAsync(_factory, async provider =>
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>(
+                    provider.GetRequiredService<DbContextOptions<AppDbContext>>())
+                .AddInterceptors(new RejectAccountSave())
+                .Options;
+            await using var db = new AppDbContext(options);
+            var service = new AuthService(
+                db,
+                provider.GetRequiredService<IPasswordHasher>(),
+                _factory.Emails,
+                provider.GetRequiredService<IPublicUrlProvider>(),
+                TimeProvider.System);
+
+            return await Assert.ThrowsAsync<DbUpdateException>(() => isReset
+                ? service.ResetPasswordAsync(token, NewPassword, ct)
+                : service.ConfirmEmailAsync(token, ct));
+        });
+
+        var usedAt = await TestDatabase.WithContextAsync(_factory, db => db.UserTokens
+            .Where(candidate => candidate.User!.Email == email && candidate.Purpose == purpose)
+            .Select(candidate => candidate.UsedAt)
+            .SingleAsync(ct));
+        Assert.Null(usedAt);
+
+        var retry = isReset
+            ? await client.PostJsonAsync("/api/auth/reset-password", new { token, password = NewPassword }, ct)
+            : await client.PostJsonAsync("/api/auth/confirm-email", new { token }, ct);
+        Assert.Equal(HttpStatusCode.NoContent, retry.StatusCode);
+    }
+
+    private sealed class RejectAccountSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+            => ValueTask.FromException<InterceptionResult<int>>(new DbUpdateException("Сбой сохранения аккаунта."));
     }
 
     [Fact]

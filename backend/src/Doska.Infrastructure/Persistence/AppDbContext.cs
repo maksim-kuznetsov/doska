@@ -1,6 +1,7 @@
 using Doska.Application.Abstractions;
 using Doska.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Doska.Infrastructure.Persistence;
 
@@ -49,6 +50,10 @@ public sealed class AppDbContext : DbContext, IAppDbContext
 
     /// <summary>Жалобы на объявления.</summary>
     public DbSet<AdComplaint> AdComplaints => Set<AdComplaint>();
+
+    /// <inheritdoc />
+    public Task<IDbContextTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default)
+        => Database.BeginTransactionAsync(cancellationToken);
 
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder)

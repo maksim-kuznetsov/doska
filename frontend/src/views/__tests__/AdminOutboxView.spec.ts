@@ -72,6 +72,45 @@ describe('AdminOutboxView', () => {
     expect(wrapper.find('[data-test="outbox-content"]').text()).toContain('token=abc')
   })
 
+  it.each([false, true])('сохраняет выбранное письмо после предыдущего запроса (ошибка: %s)', async (failed) => {
+    list.mockResolvedValue(['first', 'second'].map((name) => ({
+      fileName: `${name}.eml`,
+      size: 100,
+      modifiedAt: '2026-11-20T12:00:00Z',
+      recipient: `${name}@example.com`,
+      subject: name,
+      sentAt: null,
+    })))
+    let finishFirst!: () => void
+    const first = new Promise<void>((resolve) => {
+      finishFirst = resolve
+    })
+    read.mockImplementationOnce(async () => {
+      await first
+      if (failed) {
+        throw new Error('сбой')
+      }
+
+      return { content: 'Текст первого письма' }
+    })
+    read.mockResolvedValueOnce({ content: 'Текст второго письма' })
+
+    const wrapper = mountView()
+    await flushPromises()
+
+    const [firstButton, secondButton] = wrapper.findAll('[data-test="outbox-message"] button')
+    await firstButton!.trigger('click')
+    await secondButton!.trigger('click')
+    await flushPromises()
+    finishFirst()
+    await flushPromises()
+
+    const preview = wrapper.get('[data-test="outbox-content"]')
+    expect(preview.text()).toContain('second@example.com')
+    expect(preview.get('pre').text()).toBe('Текст второго письма')
+    expect(wrapper.text()).not.toContain('Не удалось прочитать письмо.')
+  })
+
   it('сообщает о пустом ящике', async () => {
     list.mockResolvedValue([])
 

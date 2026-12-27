@@ -168,8 +168,8 @@ async function submit(): Promise<void> {
                 input-id="ad-price"
                 type="number"
                 min="0"
-                max="9999999999"
-                step="1"
+                max="9999999999.99"
+                step="0.01"
                 required
               />
             </FormGridItem>

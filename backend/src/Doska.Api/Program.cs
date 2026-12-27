@@ -191,8 +191,7 @@ var authentication = builder.Services
         options.SlidingExpiration = true;
         options.Events = new CookieAuthenticationEvents
         {
-            // Роль в cookie фиксируется при входе, поэтому на каждом запросе берём
-            // актуальные данные пользователя: смена роли и блокировка действуют сразу.
+            // Смена пароля, смена роли и блокировка учитываются при следующем запросе.
             OnValidatePrincipal = async context =>
             {
                 var authService = context.HttpContext.RequestServices.GetRequiredService<AuthService>();
@@ -207,6 +206,13 @@ var authentication = builder.Services
                 try
                 {
                     var user = await authService.GetAsync(userId, context.HttpContext.RequestAborted);
+                    var passwordVersion = context.Principal?.FindFirstValue(ClaimsPrincipalExtensions.PasswordVersionClaim);
+                    if (passwordVersion != user.PasswordVersion?.ToString())
+                    {
+                        await RejectSessionAsync(context);
+                        return;
+                    }
+
                     context.ReplacePrincipal(ClaimsPrincipalExtensions.CreateSessionPrincipal(user));
                 }
                 catch (ServiceException)

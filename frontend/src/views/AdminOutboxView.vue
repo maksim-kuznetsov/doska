@@ -14,6 +14,7 @@ const content = ref('')
 const error = ref('')
 const loading = ref(false)
 const loadingContent = ref(false)
+let latestOpenRequest = 0
 
 function formatDate(value: string): string {
   const date = new Date(value)
@@ -35,17 +36,25 @@ async function load(): Promise<void> {
 }
 
 async function open(message: OutboxMessageView): Promise<void> {
+  const request = ++latestOpenRequest
   selected.value = message
   content.value = ''
   error.value = ''
   loadingContent.value = true
 
   try {
-    content.value = (await api.adminOutbox.read(message.fileName)).content
+    const result = await api.adminOutbox.read(message.fileName)
+    if (request === latestOpenRequest) {
+      content.value = result.content
+    }
   } catch (cause) {
-    error.value = messageOf(cause, 'Не удалось прочитать письмо.')
+    if (request === latestOpenRequest) {
+      error.value = messageOf(cause, 'Не удалось прочитать письмо.')
+    }
   } finally {
-    loadingContent.value = false
+    if (request === latestOpenRequest) {
+      loadingContent.value = false
+    }
   }
 }
 

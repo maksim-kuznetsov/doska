@@ -8,6 +8,8 @@ namespace Doska.Api.Infrastructure;
 /// <summary>Извлечение данных текущего пользователя из claims и построение принципала сессии.</summary>
 public static class ClaimsPrincipalExtensions
 {
+    public const string PasswordVersionClaim = "doska:password-version";
+
     /// <summary>Возвращает идентификатор текущего пользователя.</summary>
     /// <exception cref="ServiceException">Идентификатор отсутствует или некорректен.</exception>
     public static Guid GetRequiredUserId(this ClaimsPrincipal principal)
@@ -38,6 +40,11 @@ public static class ClaimsPrincipalExtensions
             new(ClaimTypes.Email, user.Email),
             new(ClaimTypes.Role, user.Role),
         };
+
+        if (user.PasswordVersion is Guid passwordVersion)
+        {
+            claims.Add(new Claim(PasswordVersionClaim, passwordVersion.ToString()));
+        }
 
         return new ClaimsPrincipal(
             new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme));

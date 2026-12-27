@@ -3,6 +3,7 @@ using Doska.Application.Common;
 using Doska.Domain.Entities;
 using Doska.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Doska.Application.Ads;
 
@@ -47,11 +48,9 @@ public sealed class AdService(
     IAppDbContext db,
     IAdPhotoStorage photoStorage,
     IEmailSender emailSender,
-    TimeProvider clock)
+    TimeProvider clock,
+    ILogger<AdService> logger)
 {
-    /// <summary>Суточный лимит подачи для автора без доверия.</summary>
-    public const int DailyLimitForUntrusted = 5;
-
     /// <summary>Минимальное число фотографий.</summary>
     public const int MinPhotos = 1;
 
@@ -97,7 +96,12 @@ public sealed class AdService(
         var (city, category) = await ResolveCatalogAsync(command, cancellationToken);
         var now = clock.GetUtcNow();
 
-        await EnsureDailyLimitAsync(author, now, cancellationToken);
+        if (!author.TryRegisterAdSubmission(now))
+        {
+            throw new ServiceException(
+                ServiceErrorKind.Conflict,
+                "Суточный лимит подачи исчерпан. Попробуйте снова позже.");
+        }
 
         var ad = new Ad(
             authorId,
@@ -182,22 +186,31 @@ public sealed class AdService(
         bool canModerate,
         CancellationToken cancellationToken = default)
     {
-        var ad = await db.Ads
+        var ad = await VisibleAds(viewerId, canModerate)
             .Include(candidate => candidate.Photos)
             .FirstOrDefaultAsync(candidate => candidate.Id == adId, cancellationToken)
             ?? throw new ServiceException(ServiceErrorKind.NotFound, "Объявление не найдено.");
 
-        var isVisible = ad.Status == AdStatus.Active
-            || canModerate
-            || (viewerId is not null && ad.AuthorId == viewerId);
-
-        if (!isVisible)
-        {
-            throw new ServiceException(ServiceErrorKind.NotFound, "Объявление не найдено.");
-        }
-
         return ToSummary(ad, isOwn: viewerId is not null && ad.AuthorId == viewerId);
     }
+
+    /// <summary>Проверяет доступ к фотографии по тем же правилам, что и к объявлению.</summary>
+    public Task<bool> CanReadPhotoAsync(
+        Guid adId,
+        string fileName,
+        Guid? viewerId,
+        bool canModerate,
+        CancellationToken cancellationToken = default)
+        => VisibleAds(viewerId, canModerate).AnyAsync(
+            ad => ad.Id == adId && ad.Photos.Any(photo =>
+                photo.FileName == fileName || photo.ThumbnailFileName == fileName),
+            cancellationToken);
+
+    private IQueryable<Ad> VisibleAds(Guid? viewerId, bool canModerate)
+        => db.Ads.Where(ad =>
+            (ad.Status == AdStatus.Active && ad.Author!.BlockedAt == null)
+            || canModerate
+            || (viewerId != null && ad.AuthorId == viewerId));
 
     /// <summary>Изменяет объявление автора; непроверенный автор возвращает его на проверку.</summary>
     public async Task<AdSummary> UpdateAsync(
@@ -310,21 +323,11 @@ public sealed class AdService(
         var now = clock.GetUtcNow();
         var threshold = now.AddDays(-Ad.LifetimeDays);
 
-        var expired = await db.Ads
+        return await db.Ads
             .Where(ad => ad.Status == AdStatus.Active && ad.PublishedAt <= threshold)
-            .ToListAsync(cancellationToken);
-
-        foreach (var ad in expired)
-        {
-            ad.Archive(now);
-        }
-
-        if (expired.Count > 0)
-        {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-
-        return expired.Count;
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(ad => ad.Status, AdStatus.Archived)
+                .SetProperty(ad => ad.UpdatedAt, now), cancellationToken);
     }
 
     /// <summary>
@@ -339,39 +342,48 @@ public sealed class AdService(
         var windowEnd = now.AddDays(-(Ad.LifetimeDays - 1));
 
         var expiring = await db.Ads
-            .Include(ad => ad.Author)
             .Where(ad =>
                 ad.Status == AdStatus.Active
                 && ad.ReminderSentAt == null
                 && ad.PublishedAt > windowStart
                 && ad.PublishedAt <= windowEnd)
+            .Select(ad => new { ad.Id, ad.Title, ad.PublishedAt, ad.Author!.Email })
             .ToListAsync(cancellationToken);
 
         var sent = 0;
 
         foreach (var ad in expiring)
         {
-            ad.MarkReminderSent(now);
+            await using var transaction = await db.BeginTransactionAsync(cancellationToken);
+            var claimed = await db.Ads
+                .Where(candidate => candidate.Id == ad.Id
+                    && candidate.Status == AdStatus.Active
+                    && candidate.PublishedAt == ad.PublishedAt
+                    && candidate.ReminderSentAt == null)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(candidate => candidate.ReminderSentAt, now)
+                    .SetProperty(candidate => candidate.UpdatedAt, now), cancellationToken);
+            if (claimed == 0)
+            {
+                continue;
+            }
 
             try
             {
-                await db.SaveChangesAsync(cancellationToken);
-
-                if (ad.Author is not null)
-                {
-                    await emailSender.SendAsync(
-                        ad.Author.Email,
-                        "Объявление скоро будет снято с публикации",
-                        $"Объявление «{ad.Title}» будет снято с публикации через сутки. Продлите его, чтобы оно осталось в ленте.",
-                        cancellationToken);
-                }
-
-                sent++;
+                await emailSender.SendAsync(
+                    ad.Email,
+                    "Объявление скоро будет снято с публикации",
+                    $"Объявление «{ad.Title}» будет снято с публикации через сутки. Продлите его, чтобы оно осталось в ленте.",
+                    cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                // Ошибка одного адреса не должна блокировать остальные напоминания.
+                logger.LogWarning(exception, "Не удалось отправить напоминание об объявлении {AdId}", ad.Id);
+                continue;
             }
+
+            await transaction.CommitAsync(cancellationToken);
+            sent++;
         }
 
         return sent;
@@ -416,26 +428,6 @@ public sealed class AdService(
         }
 
         return (ad, ad.Author);
-    }
-
-    private async Task EnsureDailyLimitAsync(User author, DateTimeOffset now, CancellationToken cancellationToken)
-    {
-        if (author.IsTrusted)
-        {
-            return;
-        }
-
-        var since = now.AddDays(-1);
-        var submittedToday = await db.Ads.CountAsync(
-            ad => ad.AuthorId == author.Id && ad.CreatedAt >= since,
-            cancellationToken);
-
-        if (submittedToday >= DailyLimitForUntrusted)
-        {
-            throw new ServiceException(
-                ServiceErrorKind.Conflict,
-                "Суточный лимит подачи исчерпан. Попробуйте снова позже.");
-        }
     }
 
     private async Task<(City City, Category Category)> ResolveCatalogAsync(

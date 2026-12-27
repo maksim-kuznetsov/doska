@@ -8,6 +8,9 @@ public class User : Entity
     /// <summary>Число одобренных объявлений, после которого доверие выдаётся автоматически.</summary>
     public const int TrustThreshold = 3;
 
+    /// <summary>Сколько объявлений за 24 часа может подать автор без доверия.</summary>
+    public const int DailyAdSubmissionLimit = 5;
+
     /// <summary>Максимальная длина отображаемого имени.</summary>
     public const int MaxDisplayNameLength = 100;
 
@@ -16,6 +19,9 @@ public class User : Entity
 
     /// <summary>Хеш пароля; исходный пароль не хранится.</summary>
     public string PasswordHash { get; private set; } = string.Empty;
+
+    /// <summary>Версия пароля для отзыва ранее выданных сессий.</summary>
+    public Guid? PasswordVersion { get; private set; }
 
     /// <summary>Признак заданного пароля; у аккаунта, созданного через Google, пароля нет.</summary>
     public bool HasPassword { get; private set; } = true;
@@ -34,6 +40,9 @@ public class User : Entity
 
     /// <summary>Счётчик одобренных модератором объявлений; при достижении порога автор становится доверенным.</summary>
     public int ApprovedAdsCount { get; private set; }
+
+    /// <summary>Последние успешные подачи за сутки, независимо от удаления объявлений.</summary>
+    public DateTimeOffset[] RecentAdSubmissions { get; private set; } = [];
 
     /// <summary>Момент блокировки; <c>null</c> — пользователь не заблокирован.</summary>
     public DateTimeOffset? BlockedAt { get; private set; }
@@ -143,6 +152,25 @@ public class User : Entity
         return true;
     }
 
+    /// <summary>Регистрирует подачу, если автор ещё не исчерпал суточный лимит.</summary>
+    public bool TryRegisterAdSubmission(DateTimeOffset now)
+    {
+        var since = now.AddDays(-1);
+        var recent = RecentAdSubmissions.Where(submittedAt => submittedAt > since).ToArray();
+        if (!IsTrusted && recent.Length >= DailyAdSubmissionLimit)
+        {
+            return false;
+        }
+
+        RecentAdSubmissions = recent
+            .Append(now)
+            .OrderDescending()
+            .Take(DailyAdSubmissionLimit)
+            .ToArray();
+
+        return true;
+    }
+
     /// <summary>Вручную выдаёт доверие автору.</summary>
     /// <param name="now">Момент выдачи доверия.</param>
     public void GrantTrust(DateTimeOffset now)
@@ -179,6 +207,7 @@ public class User : Entity
     {
         PasswordHash = passwordHash;
         HasPassword = true;
+        PasswordVersion = Guid.NewGuid();
         MarkUpdated(now);
     }
 
@@ -193,6 +222,7 @@ public class User : Entity
     {
         PasswordHash = placeholderHash;
         HasPassword = false;
+        PasswordVersion = Guid.NewGuid();
         MarkUpdated(now);
     }
 

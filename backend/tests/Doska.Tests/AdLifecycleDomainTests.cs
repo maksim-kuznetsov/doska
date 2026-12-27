@@ -28,7 +28,7 @@ public sealed class AdLifecycleDomainTests
         ad.MarkSold(Now);
         Assert.Equal(AdStatus.Sold, ad.Status);
 
-        Assert.Throws<InvalidOperationException>(() => ad.MarkSold(Now));
+        Assert.Throws<InvalidAdTransitionException>(() => ad.MarkSold(Now));
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class AdLifecycleDomainTests
         ad.Archive(Now);
         Assert.Equal(AdStatus.Archived, ad.Status);
 
-        Assert.Throws<InvalidOperationException>(() => ad.Archive(Now));
+        Assert.Throws<InvalidAdTransitionException>(() => ad.Archive(Now));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class AdLifecycleDomainTests
         var ad = CreateActiveAd();
         ad.MarkSold(Now);
 
-        Assert.Throws<InvalidOperationException>(() => ad.Renew(Now));
+        Assert.Throws<InvalidAdTransitionException>(() => ad.Renew(Now));
     }
 
     [Fact]

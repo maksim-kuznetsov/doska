@@ -157,15 +157,19 @@ public sealed class ComplaintService(IAppDbContext db, IEmailSender email, TimeP
                     "Скрыть можно только активное объявление.");
             }
 
-            ad.Hide(hideReason, clock.GetUtcNow());
-            await db.SaveChangesAsync(cancellationToken);
-
             var author = await db.Users.FirstAsync(user => user.Id == ad.AuthorId, cancellationToken);
+            await using var transaction = await db.BeginTransactionAsync(cancellationToken);
+            var now = clock.GetUtcNow();
+            ad.Hide(hideReason, now);
+            complaint.Close(moderatorId, now);
+            await db.SaveChangesAsync(cancellationToken);
             await email.SendAsync(
                 author.Email,
                 "Объявление скрыто",
                 $"Объявление «{ad.Title}» скрыто по жалобе. Причина: {ad.ModerationReason}",
                 cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return;
         }
 
         complaint.Close(moderatorId, clock.GetUtcNow());

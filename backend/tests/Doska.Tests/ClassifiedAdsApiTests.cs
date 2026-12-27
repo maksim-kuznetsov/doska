@@ -175,7 +175,7 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
         var ct = TestContext.Current.CancellationToken;
 
         using var author = _factory.CreateClient();
-        await RegisterAuthorAsync(author, ct);
+        await RegisterAuthorAsync(author, ct, trustedAuthor: true);
         var (cityId, categoryId) = await CreateCatalogAsync();
 
         var ad = await ReadCreatedAsync(
@@ -190,8 +190,65 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
 
         Assert.Equal(HttpStatusCode.OK, original.StatusCode);
         Assert.Equal("image/png", original.Content.Headers.ContentType?.MediaType);
+        Assert.True(original.Headers.CacheControl?.NoStore);
         Assert.Equal(HttpStatusCode.OK, thumbnail.StatusCode);
         Assert.Equal("image/jpeg", thumbnail.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Theory]
+    [InlineData("blocked")]
+    [InlineData("hidden")]
+    [InlineData("archived")]
+    [InlineData("sold")]
+    public async Task Ad_and_media_stop_being_public_after_visibility_changes(string change)
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        var user = await RegisterAuthorAsync(author, ct, trustedAuthor: true);
+        var (cityId, categoryId) = await CreateCatalogAsync();
+        var ad = await ReadCreatedAsync(
+            await CreateAdAsync(author, $"{AdPrefix}{change}", cityId, categoryId, 1, ct), ct);
+        var photo = Assert.Single(ad.Photos);
+        using var anonymous = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await anonymous.GetAsync(photo.Url, ct)).StatusCode);
+
+        await TestDatabase.WithContextAsync(_factory, async db =>
+        {
+            var stored = await db.Ads.SingleAsync(item => item.Id == ad.Id, ct);
+            var now = DateTimeOffset.UtcNow;
+            switch (change)
+            {
+                case "blocked":
+                    var account = await db.Users.SingleAsync(item => item.Id == user.Id, ct);
+                    account.Block(now);
+                    break;
+                case "hidden":
+                    stored.Hide("Причина", now);
+                    break;
+                case "archived":
+                    stored.Archive(now);
+                    break;
+                case "sold":
+                    stored.MarkSold(now);
+                    break;
+            }
+
+            await db.SaveChangesAsync(ct);
+        });
+
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync($"/api/ads/{ad.Id}", ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(photo.Url, ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(photo.ThumbnailUrl, ct)).StatusCode);
+
+        using var moderator = _factory.CreateClient();
+        await LoginModeratorAsync(moderator, ct);
+        Assert.Equal(HttpStatusCode.OK, (await moderator.GetAsync(photo.Url, ct)).StatusCode);
+        if (change != "blocked")
+        {
+            Assert.Equal(HttpStatusCode.OK, (await author.GetAsync(photo.Url, ct)).StatusCode);
+        }
     }
 
     [Fact]
@@ -304,6 +361,9 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
         var sold = await trusted.PostJsonAsync($"/api/ads/{ad.Id}/sold", null, ct);
         Assert.Equal(HttpStatusCode.OK, sold.StatusCode);
 
+        var repeated = await trusted.PostJsonAsync($"/api/ads/{ad.Id}/sold", null, ct);
+        Assert.Equal(HttpStatusCode.Conflict, repeated.StatusCode);
+
         using var anonymous = _factory.CreateClient();
         var hidden = await anonymous.GetFromJsonAsync<AdPagePayload>($"/api/ads?query={marker}", ct);
         Assert.Empty(hidden!.Items);
@@ -377,13 +437,46 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
     }
 
     [Fact]
+    public async Task Auto_archive_rechecks_publication_and_rejects_stale_updates()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        var user = await RegisterAuthorAsync(author, ct);
+        var (cityId, categoryId) = await CreateCatalogAsync();
+        var renewedId = await CreateDbAdAsync(
+            user.Id, categoryId, cityId, $"{AdPrefix}Продлеваемое", AdStatus.Active, DateTimeOffset.UtcNow.AddDays(-8));
+        var expiredId = await CreateDbAdAsync(
+            user.Id, categoryId, cityId, $"{AdPrefix}Истекающее", AdStatus.Active, DateTimeOffset.UtcNow.AddDays(-8));
+
+        await TestDatabase.WithContextAsync(_factory, async staleContext =>
+        {
+            var stale = await staleContext.Ads.SingleAsync(ad => ad.Id == expiredId, ct);
+            Assert.Equal(HttpStatusCode.OK, (await author.PostJsonAsync($"/api/ads/{renewedId}/renew", null, ct)).StatusCode);
+
+            await TestDatabase.WithServicesAsync(_factory, provider =>
+                provider.GetRequiredService<AdService>().ArchiveExpiredAsync(ct));
+
+            stale.MarkSold(DateTimeOffset.UtcNow);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleContext.SaveChangesAsync(ct));
+        });
+
+        var statuses = await TestDatabase.WithContextAsync(_factory, db => db.Ads
+            .Where(ad => ad.Id == renewedId || ad.Id == expiredId)
+            .ToDictionaryAsync(ad => ad.Id, ad => ad.Status, ct));
+        Assert.Equal(AdStatus.Active, statuses[renewedId]);
+        Assert.Equal(AdStatus.Archived, statuses[expiredId]);
+    }
+
+    [Fact]
     public async Task Delete_removes_ad_and_its_media()
     {
         await EnsureDatabaseAsync();
         var ct = TestContext.Current.CancellationToken;
 
         using var author = _factory.CreateClient();
-        await RegisterAuthorAsync(author, ct);
+        await RegisterAuthorAsync(author, ct, trustedAuthor: true);
         var (cityId, categoryId) = await CreateCatalogAsync();
         var ad = await ReadCreatedAsync(
             await CreateAdAsync(author, $"{AdPrefix}Удаляемое объявление", cityId, categoryId, 1, ct),
@@ -399,6 +492,66 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
         using var anonymous = _factory.CreateClient();
         var media = await anonymous.GetAsync(photo.Url, ct);
         Assert.Equal(HttpStatusCode.NotFound, media.StatusCode);
+    }
+
+    [Fact]
+    public async Task Deleted_ads_still_count_towards_the_daily_submission_limit()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        await RegisterAuthorAsync(author, ct);
+        var (cityId, categoryId) = await CreateCatalogAsync();
+
+        for (var index = 0; index < User.DailyAdSubmissionLimit; index++)
+        {
+            var created = await CreateAdAsync(author, $"{AdPrefix}{index}", cityId, categoryId, 1, ct);
+            var ad = await ReadCreatedAsync(created, ct);
+            var removed = await author.DeleteWithCsrfAsync($"/api/ads/{ad.Id}", ct);
+            Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        }
+
+        var sixth = await CreateAdAsync(author, $"{AdPrefix}Шестое", cityId, categoryId, 1, ct);
+        Assert.Equal(HttpStatusCode.Conflict, sixth.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_submission_with_stale_quota_cannot_commit_after_the_last_slot_is_used()
+    {
+        await EnsureDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var author = _factory.CreateClient();
+        var user = await RegisterAuthorAsync(author, ct);
+        var (cityId, categoryId) = await CreateCatalogAsync();
+
+        for (var index = 0; index < User.DailyAdSubmissionLimit - 1; index++)
+        {
+            var created = await CreateAdAsync(author, $"{AdPrefix}{index}", cityId, categoryId, 1, ct);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        await TestDatabase.WithServicesAsync(_factory, async provider =>
+        {
+            var staleContext = provider.GetRequiredService<AppDbContext>();
+            var staleAuthor = await staleContext.Users.SingleAsync(account => account.Id == user.Id, ct);
+            Assert.Equal(User.DailyAdSubmissionLimit - 1, staleAuthor.RecentAdSubmissions.Length);
+
+            var last = await CreateAdAsync(author, $"{AdPrefix}Последнее", cityId, categoryId, 1, ct);
+            Assert.Equal(HttpStatusCode.Created, last.StatusCode);
+
+            var adService = provider.GetRequiredService<AdService>();
+            var extra = new CreateAdCommand($"{AdPrefix}Сверх лимита", "Описание", 100m, cityId, categoryId, "Контакты");
+            using var stream = new MemoryStream(TestImage);
+            var photos = new[] { new PhotoUpload(stream, "photo.png", "image/png", stream.Length) };
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => adService.CreateAsync(user.Id, extra, photos, ct));
+            return 0;
+        });
+
+        var submitted = await TestDatabase.WithContextAsync(_factory, db =>
+            db.Ads.CountAsync(ad => ad.AuthorId == user.Id, ct));
+        Assert.Equal(User.DailyAdSubmissionLimit, submitted);
     }
 
     [Fact]

@@ -135,10 +135,14 @@ public sealed class ModerationService(IAppDbContext db, IEmailSender email, Time
     {
         var ad = await LoadAdAsync(adId, cancellationToken);
 
-        ad.Approve(clock.GetUtcNow());
-
-        var author = await db.Users.FirstAsync(user => user.Id == ad.AuthorId, cancellationToken);
-        var trustGranted = !author.IsTrusted && author.RegisterApprovedAd(clock.GetUtcNow());
+        var now = clock.GetUtcNow();
+        var firstApproval = ad.Approve(now);
+        var trustGranted = false;
+        if (firstApproval)
+        {
+            var author = await db.Users.FirstAsync(user => user.Id == ad.AuthorId, cancellationToken);
+            trustGranted = !author.IsTrusted && author.RegisterApprovedAd(now);
+        }
 
         await db.SaveChangesAsync(cancellationToken);
 
