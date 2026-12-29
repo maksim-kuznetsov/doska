@@ -41,7 +41,7 @@ describe('PrivacyPolicyView', () => {
     expect(text).toContain('Цели и основания обработки')
     expect(text).toContain('Хранение и защита')
     expect(text).toContain('30 дней')
-    expect(text).toContain('7 дней')
+    expect(text).toContain('полгода')
     expect(text).toContain('90 дней')
   })
 

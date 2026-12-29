@@ -321,7 +321,7 @@ public sealed class AdService(
     public async Task<int> ArchiveExpiredAsync(CancellationToken cancellationToken = default)
     {
         var now = clock.GetUtcNow();
-        var threshold = now.AddDays(-Ad.LifetimeDays);
+        var threshold = now.AddMonths(-Ad.LifetimeMonths);
 
         return await db.Ads
             .Where(ad => ad.Status == AdStatus.Active && ad.PublishedAt <= threshold)
@@ -338,8 +338,8 @@ public sealed class AdService(
     public async Task<int> SendExpiryRemindersAsync(CancellationToken cancellationToken = default)
     {
         var now = clock.GetUtcNow();
-        var windowStart = now.AddDays(-Ad.LifetimeDays);
-        var windowEnd = now.AddDays(-(Ad.LifetimeDays - 1));
+        var windowStart = now.AddMonths(-Ad.LifetimeMonths);
+        var windowEnd = windowStart.AddDays(1);
 
         var expiring = await db.Ads
             .Where(ad =>

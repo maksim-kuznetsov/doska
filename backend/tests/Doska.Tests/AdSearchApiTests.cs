@@ -199,7 +199,7 @@ public sealed class AdSearchApiTests : IClassFixture<ApiFactory>, IAsyncLifetime
         var authorId = await CreateAuthorAsync();
         var (_, subsectionId, _, cityId, _) = await CreateCatalogAsync();
 
-        // Даты в пределах срока жизни объявления (Ad.LifetimeDays): иначе параллельный
+        // Даты в пределах срока жизни объявления (Ad.LifetimeMonths): иначе параллельный
         // тест автоархива в ClassifiedAdsApiTests переведёт их в архив во время проверки.
         var now = DateTimeOffset.UtcNow;
         var oldest = now.AddDays(-3);

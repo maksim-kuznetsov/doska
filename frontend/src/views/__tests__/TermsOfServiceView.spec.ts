@@ -54,7 +54,7 @@ describe('TermsOfServiceView', () => {
     const text = (await mountView()).text()
 
     expect(text).toContain('не более пяти объявлений в сутки')
-    expect(text).toContain('на 7 дней')
+    expect(text).toContain('на полгода')
     expect(text).toContain('достоверными')
     expect(text).toContain('права на фотографии')
   })

@@ -393,7 +393,7 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
             cityId,
             $"{AdPrefix}{marker}",
             AdStatus.Archived,
-            DateTimeOffset.UtcNow.AddDays(-10));
+            DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddDays(-1));
 
         var renewed = await author.PostJsonAsync($"/api/ads/{adId}/renew", null, ct);
         Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
@@ -406,7 +406,7 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
     }
 
     [Fact]
-    public async Task Archive_expired_archives_only_ads_older_than_seven_days()
+    public async Task Archive_expired_archives_only_ads_older_than_lifetime()
     {
         await EnsureDatabaseAsync();
         var ct = TestContext.Current.CancellationToken;
@@ -416,7 +416,7 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
         var (cityId, categoryId) = await CreateCatalogAsync();
 
         var expiredId = await CreateDbAdAsync(
-            user.Id, categoryId, cityId, $"{AdPrefix}Старое", AdStatus.Active, DateTimeOffset.UtcNow.AddDays(-8));
+            user.Id, categoryId, cityId, $"{AdPrefix}Старое", AdStatus.Active, DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddDays(-1));
         var freshId = await CreateDbAdAsync(
             user.Id, categoryId, cityId, $"{AdPrefix}Свежее", AdStatus.Active, DateTimeOffset.UtcNow.AddDays(-1));
 
@@ -446,9 +446,9 @@ public sealed class ClassifiedAdsApiTests : IClassFixture<ApiFactory>, IAsyncLif
         var user = await RegisterAuthorAsync(author, ct);
         var (cityId, categoryId) = await CreateCatalogAsync();
         var renewedId = await CreateDbAdAsync(
-            user.Id, categoryId, cityId, $"{AdPrefix}Продлеваемое", AdStatus.Active, DateTimeOffset.UtcNow.AddDays(-8));
+            user.Id, categoryId, cityId, $"{AdPrefix}Продлеваемое", AdStatus.Active, DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddDays(-1));
         var expiredId = await CreateDbAdAsync(
-            user.Id, categoryId, cityId, $"{AdPrefix}Истекающее", AdStatus.Active, DateTimeOffset.UtcNow.AddDays(-8));
+            user.Id, categoryId, cityId, $"{AdPrefix}Истекающее", AdStatus.Active, DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddDays(-1));
 
         await TestDatabase.WithContextAsync(_factory, async staleContext =>
         {

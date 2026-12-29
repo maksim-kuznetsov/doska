@@ -61,7 +61,7 @@ public sealed class ExpiryReminderTests : IClassFixture<ApiFactory>, IAsyncLifet
         _factory.Emails.Clear();
 
         var marker = $"Reminder{Guid.NewGuid():N}";
-        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddDays(-6.5));
+        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddHours(12));
 
         var sent = await RunRemindersAsync(ct);
 
@@ -99,7 +99,7 @@ public sealed class ExpiryReminderTests : IClassFixture<ApiFactory>, IAsyncLifet
         _factory.Emails.Clear();
 
         var marker = $"Reminder{Guid.NewGuid():N}";
-        await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddDays(-6.5));
+        await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddHours(12));
 
         await RunRemindersAsync(ct);
         await RunRemindersAsync(ct);
@@ -113,7 +113,7 @@ public sealed class ExpiryReminderTests : IClassFixture<ApiFactory>, IAsyncLifet
         await EnsureDatabaseAsync();
         var ct = TestContext.Current.CancellationToken;
         var marker = Guid.NewGuid().ToString("N");
-        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddDays(-6.5));
+        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddHours(12));
         var authorEmail = await TestDatabase.WithContextAsync(_factory, db => db.Ads
             .Where(ad => ad.Id == adId)
             .Select(ad => ad.Author!.Email)
@@ -147,7 +147,7 @@ public sealed class ExpiryReminderTests : IClassFixture<ApiFactory>, IAsyncLifet
         _factory.Emails.Clear();
 
         var marker = $"Reminder{Guid.NewGuid():N}";
-        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddDays(-6.5));
+        var adId = await CreateActiveAdAsync($"{AdPrefix}{marker}", DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddHours(12));
 
         await RunRemindersAsync(ct);
         Assert.Equal(1, CountEmails(marker));
@@ -158,7 +158,7 @@ public sealed class ExpiryReminderTests : IClassFixture<ApiFactory>, IAsyncLifet
             var ad = await db.Ads.FirstAsync(candidate => candidate.Id == adId, ct);
 
             // Продление на срок, который снова подходит к границе напоминания.
-            ad.Renew(DateTimeOffset.UtcNow.AddDays(-6.5));
+            ad.Renew(DateTimeOffset.UtcNow.AddMonths(-Ad.LifetimeMonths).AddHours(12));
             await db.SaveChangesAsync(ct);
         });
 

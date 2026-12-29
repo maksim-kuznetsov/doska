@@ -45,7 +45,7 @@ function returnToSale(ad: AdSummary): void {
 function renew(ad: AdSummary): void {
   void run(
     () => api.ads.renew(ad.id),
-    'Объявление продлено на 7 дней.',
+    'Объявление продлено на полгода.',
     'Не удалось выполнить действие.',
   )
 }

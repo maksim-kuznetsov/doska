@@ -8,8 +8,8 @@ public class Ad : Entity
     /// <summary>Объявление уже прошло модерацию и не учитывается повторно для доверия.</summary>
     public bool HasBeenApproved { get; private set; }
 
-    /// <summary>Срок публикации объявления в днях.</summary>
-    public const int LifetimeDays = 7;
+    /// <summary>Срок публикации объявления в календарных месяцах.</summary>
+    public const int LifetimeMonths = 6;
 
     /// <summary>Автор объявления.</summary>
     public Guid AuthorId { get; private set; }
@@ -49,7 +49,7 @@ public class Ad : Entity
 
     /// <summary>
     /// Начало текущего срока публикации. Отдельного поля окончания нет:
-    /// объявление уходит в архив, когда прошло больше семи суток с этого момента.
+    /// объявление уходит в архив, когда прошло больше полугода с этого момента.
     /// </summary>
     public DateTimeOffset PublishedAt { get; private set; }
 

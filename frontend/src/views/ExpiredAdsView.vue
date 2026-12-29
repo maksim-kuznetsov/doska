@@ -27,7 +27,7 @@ async function load(): Promise<void> {
 function returnAd(id: string): void {
   void run(
     () => api.moderation.returnAd(id),
-    'Объявление возвращено в публикацию на 7 дней.',
+    'Объявление возвращено в публикацию на полгода.',
     'Не удалось вернуть объявление.',
   )
 }
